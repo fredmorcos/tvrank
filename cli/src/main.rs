@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::Instant;
 use std::{env, io};
 
@@ -233,7 +234,7 @@ fn create_keywords_set(title: &str) -> Result<Vec<SearchString>, Error> {
 
   let keywords = set
     .into_iter()
-    .map(SearchString::try_from)
+    .map(SearchString::from_str)
     .collect::<Result<Vec<_>, SearchStringError>>()?;
 
   if log_enabled!(log::Level::Debug) {
@@ -256,7 +257,7 @@ fn imdb_title(
 
   let search_terms = if let Some((title, year)) = parse_title_and_year(title) {
     if exact {
-      let search_string = SearchString::try_from(title)?;
+      let search_string = SearchString::from_str(title)?;
       movies_results.extend(imdb.by_title_and_year(&search_string, year, ImdbQuery::Movies));
       series_results.extend(imdb.by_title_and_year(&search_string, year, ImdbQuery::Series));
     } else {
@@ -270,7 +271,7 @@ fn imdb_title(
 
     Some(display_title_and_year(title, year))
   } else if exact {
-    let search_string = SearchString::try_from(title)?;
+    let search_string = SearchString::from_str(title)?;
     movies_results.extend(imdb.by_title(&search_string, ImdbQuery::Movies));
     series_results.extend(imdb.by_title(&search_string, ImdbQuery::Series));
     Some(search_string.into())
@@ -326,7 +327,7 @@ fn imdb_movies_dir(
           at_least_one = true;
 
           let mut local_results = SearchRes::new(search_opts.sort_by_year, None);
-          let search_string = SearchString::try_from(title)?;
+          let search_string = SearchString::from_str(title)?;
           local_results.extend(imdb.by_title_and_year(&search_string, year, ImdbQuery::Movies));
 
           if local_results.is_empty() || local_results.len() > 1 {
@@ -445,11 +446,11 @@ fn imdb_series_dir(
         let mut local_results = SearchRes::new(search_opts.sort_by_year, None);
 
         let search_terms = if let Some((title, year)) = parse_title_and_year(&filename) {
-          let search_string = SearchString::try_from(title)?;
+          let search_string = SearchString::from_str(title)?;
           local_results.extend(imdb.by_title_and_year(&search_string, year, ImdbQuery::Series));
           Cow::from(display_title_and_year(title, year))
         } else {
-          local_results.extend(imdb.by_title(&SearchString::try_from(filename.as_ref())?, ImdbQuery::Series));
+          local_results.extend(imdb.by_title(&SearchString::from_str(filename.as_ref())?, ImdbQuery::Series));
           filename
         };
 

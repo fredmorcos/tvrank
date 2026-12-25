@@ -238,6 +238,8 @@ impl ServiceDbFromBinary {
 
 #[cfg(test)]
 mod tests {
+  use std::str::FromStr;
+
   use aho_corasick::{AhoCorasickBuilder, MatchKind};
 
   use crate::imdb::db::Query;
@@ -279,7 +281,7 @@ mod tests {
   #[test]
   fn test_by_title() {
     let service_db = make_service_db_from_binary();
-    let title = SearchString::try_from("Corbett and Courtney Before the Kinetograph").unwrap();
+    let title = SearchString::from_str("Corbett and Courtney Before the Kinetograph").unwrap();
     let titles = service_db.by_title(&title, Query::Movies);
     assert_eq!(titles.len(), 1);
     let title = titles[0];
@@ -290,7 +292,7 @@ mod tests {
   #[test]
   fn test_by_title_and_year() {
     let service_db = make_service_db_from_binary();
-    let title = SearchString::try_from("Corbett and Courtney Before the Kinetograph").unwrap();
+    let title = SearchString::from_str("Corbett and Courtney Before the Kinetograph").unwrap();
     let titles = service_db.by_title_and_year(&title, 1894, Query::Movies);
     assert_eq!(titles.len(), 1);
     let title = titles[0];
@@ -300,7 +302,7 @@ mod tests {
 
   #[test]
   fn test_by_keywords() {
-    let keywords = &[SearchString::try_from("Corbett").unwrap()];
+    let keywords = &[SearchString::from_str("Corbett").unwrap()];
     let matcher = AhoCorasickBuilder::new()
       .match_kind(MatchKind::LeftmostFirst)
       .build(keywords)
@@ -315,7 +317,7 @@ mod tests {
 
   #[test]
   fn test_by_keywords_and_year() {
-    let keywords = &[SearchString::try_from("Kineto").unwrap()];
+    let keywords = &[SearchString::from_str("Kineto").unwrap()];
     let matcher = AhoCorasickBuilder::new()
       .match_kind(MatchKind::LeftmostFirst)
       .build(keywords)

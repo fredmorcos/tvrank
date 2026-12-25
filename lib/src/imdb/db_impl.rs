@@ -265,6 +265,7 @@ impl<C: Into<usize> + Copy> DbImpl<C> {
 #[cfg(test)]
 mod test_db_impl {
   use std::io::BufRead;
+  use std::str::FromStr;
 
   use aho_corasick::{AhoCorasickBuilder, MatchKind as ACMatchKind};
 
@@ -292,7 +293,7 @@ mod test_db_impl {
   #[test]
   fn test_by_title() {
     let db_impl = make_db_impl();
-    let title = SearchString::try_from("Corbett and Courtney Before the Kinetograph").unwrap();
+    let title = SearchString::from_str("Corbett and Courtney Before the Kinetograph").unwrap();
     let titles: Vec<_> = db_impl.by_title(&title).collect();
     assert_eq!(titles.len(), 1);
     let title = titles[0];
@@ -303,7 +304,7 @@ mod test_db_impl {
   #[test]
   fn test_by_title_and_year() {
     let db_impl = make_db_impl();
-    let title = SearchString::try_from("Corbett and Courtney Before the Kinetograph").unwrap();
+    let title = SearchString::from_str("Corbett and Courtney Before the Kinetograph").unwrap();
     let titles: Vec<_> = db_impl.by_title_and_year(&title, 1894).collect();
     assert_eq!(titles.len(), 1);
     let title = titles[0];
@@ -313,7 +314,7 @@ mod test_db_impl {
 
   #[test]
   fn test_by_keywords() {
-    let keywords = &[SearchString::try_from("Corbett").unwrap(), SearchString::try_from("Courtney").unwrap()];
+    let keywords = &[SearchString::from_str("Corbett").unwrap(), SearchString::from_str("Courtney").unwrap()];
     let matcher = AhoCorasickBuilder::new()
       .match_kind(ACMatchKind::LeftmostFirst)
       .build(keywords)
@@ -328,7 +329,7 @@ mod test_db_impl {
 
   #[test]
   fn test_by_keywords_and_year() {
-    let keywords = &[SearchString::try_from("Corbett").unwrap(), SearchString::try_from("Courtney").unwrap()];
+    let keywords = &[SearchString::from_str("Corbett").unwrap(), SearchString::from_str("Courtney").unwrap()];
     let matcher = AhoCorasickBuilder::new()
       .match_kind(ACMatchKind::LeftmostFirst)
       .build(keywords)

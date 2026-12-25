@@ -1,5 +1,7 @@
 //! A string type used to ensure that search keywords are lowercase and non-empty.
 
+use std::str::FromStr;
+
 pub use self::Error as SearchStringError;
 
 /// Error type for search string construction.
@@ -35,10 +37,10 @@ impl From<SearchString> for String {
   }
 }
 
-impl TryFrom<&str> for SearchString {
-  type Error = Error;
+impl FromStr for SearchString {
+  type Err = Error;
 
-  fn try_from(value: &str) -> Result<Self, Self::Error> {
+  fn from_str(value: &str) -> Result<Self, Self::Err> {
     if value.is_empty() {
       return Err(Error::IsEmpty);
     }
@@ -54,20 +56,20 @@ mod tests {
   #[test]
   #[should_panic]
   fn empty() {
-    let _ = SearchString::try_from("").unwrap();
+    let _ = SearchString::from_str("").unwrap();
   }
 
   #[test]
   fn lowercase() {
     let value = "hello";
-    let search_string = SearchString::try_from(value).unwrap();
+    let search_string = SearchString::from_str(value).unwrap();
     assert_eq!(value, search_string.as_str());
   }
 
   #[test]
   fn non_lowercase() {
     let value = "HeLLo";
-    let search_string = SearchString::try_from(value).unwrap();
+    let search_string = SearchString::from_str(value).unwrap();
     assert_eq!(value.to_lowercase(), search_string.as_str());
   }
 }

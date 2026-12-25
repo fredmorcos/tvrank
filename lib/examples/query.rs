@@ -1,6 +1,7 @@
 #![warn(clippy::all)]
 
 use std::error::Error;
+use std::str::FromStr;
 
 use tvrank::imdb::{Imdb, ImdbQuery};
 use tvrank::utils::search::SearchString;
@@ -14,7 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
   println!("Matches for {title} and {year:?}:");
 
-  let search_string = SearchString::try_from(title)?;
+  let search_string = SearchString::from_str(title)?;
   for title in imdb.by_title_and_year(&search_string, year, ImdbQuery::Movies) {
     let id = title.title_id();
 
