@@ -7,7 +7,7 @@ use crate::utils::search::SearchString;
 
 use aho_corasick::AhoCorasick;
 use log::debug;
-use parking_lot::{Mutex, const_mutex};
+use parking_lot::Mutex;
 use rayon::prelude::*;
 
 /// Errors when loading database.
@@ -35,10 +35,10 @@ impl ServiceDbFromBinary {
   /// * `series_data` - Binary series data.
   pub(crate) fn new(mut movies_data: &'static [u8], mut series_data: &'static [u8]) -> Result<Self, Error> {
     let nthreads = rayon::current_num_threads();
-    let dbs = const_mutex(Vec::with_capacity(nthreads));
-    let movies_cursor: Mutex<&mut &'static [u8]> = const_mutex(&mut movies_data);
-    let series_cursor: Mutex<&mut &'static [u8]> = const_mutex(&mut series_data);
-    let error: Mutex<Option<Error>> = const_mutex(None);
+    let dbs = Mutex::new(Vec::with_capacity(nthreads));
+    let movies_cursor: Mutex<&mut &'static [u8]> = Mutex::new(&mut movies_data);
+    let series_cursor: Mutex<&mut &'static [u8]> = Mutex::new(&mut series_data);
+    let error: Mutex<Option<Error>> = Mutex::new(None);
 
     rayon::scope(|scope| {
       for _ in 0..nthreads {

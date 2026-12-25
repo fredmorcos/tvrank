@@ -16,13 +16,13 @@ path = "src/main.rs"
 
 [dependencies]
 tvrank = { path = "../lib", version = "0.10.6" }
-indicatif = { version = "0.17", features = ["improved_unicode"] }
+indicatif = { version = "0.18", features = ["improved_unicode"] }
 log = "0.4"
-atoi = "2.0"
+atoi = "3.1"
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"
-reqwest = { version = "0.12", features = ["blocking", "rustls-tls"] }
-walkdir = "2.3"
+reqwest = { version = "0.13", features = ["blocking"] }
+walkdir = "3.1"
 regex = "1.5"
 humantime = "2.1"
 directories = "6.0"
