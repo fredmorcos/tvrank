@@ -114,6 +114,10 @@ struct GeneralOpts {
   #[clap(short, long)]
   force_update: bool,
 
+  /// Fetch the IMDB databases from URL when they are updated
+  #[clap(long, value_name = "URL")]
+  imdb_source: Option<Url>,
+
   /// Display colors even when the NO_COLOR environment variable is set
   #[clap(short, long)]
   color: bool,
@@ -520,10 +524,14 @@ fn create_output_printer(
   }
 }
 
-fn create_imdb_service(app_cache_dir: &Path, force_update: bool) -> Result<Imdb, Error> {
+fn create_imdb_service(
+  app_cache_dir: &Path,
+  force_update: bool,
+  imdb_source: Option<&Url>,
+) -> Result<Imdb, Error> {
   let start_time = Instant::now();
   let progress_bar: RefCell<Option<ProgressBar>> = RefCell::new(None);
-  let imdb = Imdb::new(app_cache_dir, force_update, |content_len: Option<u64>, delta| {
+  let progress_fn = |content_len: Option<u64>, delta| {
     let mut progress_bar_mut = progress_bar.borrow_mut();
     match &*progress_bar_mut {
       Some(bar) => bar.inc(delta),
@@ -537,7 +545,11 @@ fn create_imdb_service(app_cache_dir: &Path, force_update: bool) -> Result<Imdb,
         *progress_bar_mut = Some(bar);
       }
     }
-  })?;
+  };
+  let imdb = match imdb_source {
+    Some(source) => Imdb::new_with_source(app_cache_dir, force_update, source, progress_fn)?,
+    None => Imdb::new(app_cache_dir, force_update, progress_fn)?,
+  };
   if let Some(bar) = &*progress_bar.borrow_mut() {
     bar.finish_and_clear();
   }
@@ -555,6 +567,7 @@ fn is_no_color_env_set() -> bool {
 fn merge_general_opts(locals: GeneralOpts, globals: GeneralOpts) -> GeneralOpts {
   GeneralOpts {
     force_update: locals.force_update || globals.force_update,
+    imdb_source: locals.imdb_source.or(globals.imdb_source),
     color: !is_no_color_env_set() || locals.color || globals.color,
     verbose: if locals.verbose > 0 {
       locals.verbose
@@ -623,7 +636,10 @@ impl Context {
     let project = fail!(have_logger, create_project());
     let app_cache_dir = fail!(have_logger, create_cache_dir(&project));
     let imdb_url = fail!(have_logger, get_imdb_url());
-    let service = fail!(have_logger, create_imdb_service(app_cache_dir, general_opts.force_update));
+    let service = fail!(
+      have_logger,
+      create_imdb_service(app_cache_dir, general_opts.force_update, general_opts.imdb_source.as_ref())
+    );
 
     Self { general_opts, have_logger, imdb_url, service }
   }

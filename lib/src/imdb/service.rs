@@ -53,6 +53,9 @@ const SERIES_DB_FILENAME: &str = "imdb-series.tvrankdb";
 impl Service {
   /// Returns a Service struct holding movies/series databases
   ///
+  /// The databases are fetched from IMDB. Use [`Service::new_with_source`] to fetch them
+  /// from somewhere else.
+  ///
   /// # Arguments
   ///
   /// * `cache_dir` - Directory path of the database files.
@@ -63,11 +66,42 @@ impl Service {
     force_db_update: bool,
     progress_fn: impl Fn(Option<u64>, u64),
   ) -> Result<Self, Error> {
+    Self::new_with_source(cache_dir, force_db_update, &Url::parse(IMDB_URL)?, progress_fn)
+  }
+
+  /// Returns a Service struct holding movies/series databases fetched from a custom source
+  ///
+  /// The source must provide `title.basics.tsv.gz` and `title.ratings.tsv.gz` directly under
+  /// its URL, in the same format as <https://datasets.imdbws.com/>.
+  ///
+  /// The source is only used when the databases are fetched. Databases which are already
+  /// cached and up-to-date are kept even if they came from another source, unless
+  /// `force_db_update` is true.
+  ///
+  /// # Arguments
+  ///
+  /// * `cache_dir` - Directory path of the database files.
+  /// * `force_db_update` - True if the databases should be updated regardless of their age.
+  /// * `source` - Base URL to fetch the databases from.
+  /// * `progress_fn` - Function that keeps track of the download progress.
+  pub fn new_with_source(
+    cache_dir: &Path,
+    force_db_update: bool,
+    source: &Url,
+    progress_fn: impl Fn(Option<u64>, u64),
+  ) -> Result<Self, Error> {
     let one_month = Duration::from_secs(60 * 60 * 24 * 30);
 
     let movies_db_filename = cache_dir.join(MOVIES_DB_FILENAME);
     let series_db_filename = cache_dir.join(SERIES_DB_FILENAME);
-    Self::ensure_db_files(&movies_db_filename, &series_db_filename, one_month, force_db_update, progress_fn)?;
+    Self::ensure_db_files(
+      &movies_db_filename,
+      &series_db_filename,
+      one_month,
+      force_db_update,
+      source,
+      progress_fn,
+    )?;
 
     let start = Instant::now();
     let movies_data = io_file::read_static(&movies_db_filename)?;
@@ -97,12 +131,14 @@ impl Service {
   /// * `movies_db_filename` - Path to the movies database.
   /// * `series_db_filename` - Path to the series database.
   /// * `force_db_update` - True if the databases should be updated regardless of their age.
+  /// * `source` - Base URL to fetch the databases from.
   /// * `progress_fn` - Function that keeps track of the download progress.
   fn ensure_db_files(
     movies_db_filename: &Path,
     series_db_filename: &Path,
     max_age: Duration,
     force_db_update: bool,
+    source: &Url,
     progress_fn: impl Fn(Option<u64>, u64),
   ) -> Result<(), Error> {
     let needs_update = {
@@ -118,12 +154,13 @@ impl Service {
         debug!("IMDB database does not exist or is more than a month old, going to fetch and build");
       }
 
+      debug!("Fetching IMDB database from {source}");
+      let basics_response = io_net::get_response(Self::source_file_url(source, BASICS_FILENAME)?)?;
+      let ratings_response = io_net::get_response(Self::source_file_url(source, RATINGS_FILENAME)?)?;
+
+      // Creating the files truncates existing ones, so only do it once the source responded.
       let movies_db_writer = io_file::create_buffered(movies_db_filename)?;
       let series_db_writer = io_file::create_buffered(series_db_filename)?;
-
-      let imdb_url = Url::parse(IMDB_URL)?;
-      let basics_response = io_net::get_response(imdb_url.join(BASICS_FILENAME)?)?;
-      let ratings_response = io_net::get_response(imdb_url.join(RATINGS_FILENAME)?)?;
 
       let content_length = match (basics_response.content_length(), ratings_response.content_length()) {
         (None, _) | (_, None) => None,
@@ -143,6 +180,21 @@ impl Service {
     }
 
     Ok(())
+  }
+
+  /// Returns the URL of a file directly under the URL of a source.
+  ///
+  /// # Arguments
+  ///
+  /// * `source` - Base URL of the source, with or without a trailing slash.
+  /// * `filename` - Name of the file.
+  fn source_file_url(source: &Url, filename: &str) -> Result<Url, Error> {
+    let mut source = source.clone();
+    // Without a trailing slash, `Url::join` replaces the last segment of the path.
+    if !source.path().ends_with('/') {
+      source.set_path(&format!("{}/", source.path()));
+    }
+    Ok(source.join(filename)?)
   }
 
   /// Query titles by ID.
@@ -200,5 +252,96 @@ impl Service {
     query: Query,
   ) -> Vec<&'_ Title<'_>> {
     self.service_db.by_keywords_and_year(matcher, year, query)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  use crate::imdb::testdata::{make_basics_reader, make_ratings_reader};
+
+  use std::fs;
+  use std::io::{BufRead, BufReader, Read, Write};
+  use std::net::TcpListener;
+  use std::str::FromStr;
+  use std::thread;
+
+  use flate2::Compression;
+  use flate2::read::GzEncoder;
+
+  fn gzip(reader: impl BufRead) -> Vec<u8> {
+    let mut data = Vec::new();
+    GzEncoder::new(reader, Compression::fast()).read_to_end(&mut data).unwrap();
+    data
+  }
+
+  /// Serves the test data under `/mirror/` and returns the URL of the server.
+  fn serve_test_data() -> Url {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+
+    thread::spawn(move || {
+      for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let request: Vec<_> = BufReader::new(&stream)
+          .lines()
+          .map(|line| line.unwrap())
+          .take_while(|line| !line.is_empty())
+          .collect();
+        let (status, body) = match request[0].split(' ').nth(1).unwrap() {
+          "/mirror/title.basics.tsv.gz" => ("200 OK", gzip(make_basics_reader())),
+          "/mirror/title.ratings.tsv.gz" => ("200 OK", gzip(make_ratings_reader())),
+          _ => ("404 Not Found", b"Not Found".to_vec()),
+        };
+        let length = body.len();
+        write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").unwrap();
+        stream.write_all(&body).unwrap();
+      }
+    });
+
+    url
+  }
+
+  #[test]
+  fn test_source_file_url() {
+    for (source, expected) in [
+      (IMDB_URL, "https://datasets.imdbws.com/title.basics.tsv.gz"),
+      ("https://example.com", "https://example.com/title.basics.tsv.gz"),
+      ("https://example.com/a/b", "https://example.com/a/b/title.basics.tsv.gz"),
+      ("https://example.com/a/b/", "https://example.com/a/b/title.basics.tsv.gz"),
+    ] {
+      let source = Url::parse(source).unwrap();
+      assert_eq!(Service::source_file_url(&source, BASICS_FILENAME).unwrap().as_str(), expected);
+    }
+  }
+
+  #[test]
+  fn test_new_with_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = serve_test_data().join("mirror").unwrap();
+
+    let service = Service::new_with_source(dir.path(), false, &source, |_, _| {}).unwrap();
+
+    let title = SearchString::from_str("carmencita").unwrap();
+    let titles = service.by_title(&title, Query::Movies);
+    assert_eq!(titles.len(), 1);
+    assert_eq!(titles[0].primary_title(), "Carmencita");
+  }
+
+  #[test]
+  fn test_unavailable_source_keeps_existing_db_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let movies = dir.path().join(MOVIES_DB_FILENAME);
+    let series = dir.path().join(SERIES_DB_FILENAME);
+    fs::write(&movies, "old movies").unwrap();
+    fs::write(&series, "old series").unwrap();
+    let source = serve_test_data().join("wrong").unwrap();
+
+    let res = Service::new_with_source(dir.path(), true, &source, |_, _| {});
+
+    assert!(matches!(res, Err(Error::Net(_))));
+    assert_eq!(fs::read(&movies).unwrap(), b"old movies");
+    assert_eq!(fs::read(&series).unwrap(), b"old series");
   }
 }

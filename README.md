@@ -218,6 +218,7 @@ over the former.
 --verbose
 --sort-by-year
 --force-update
+--imdb-source <URL>
 --top <N>
 --color
 --output [table|json|yaml]
@@ -231,6 +232,19 @@ $ tvrank help search
 $ tvrank help scan-series
 $ tvrank help scan-movies
 ```
+
+### Custom Database Source
+
+By default, `TVrank` downloads the databases from <https://datasets.imdbws.com/>. To
+download them from somewhere else, e.g. a mirror, use `--imdb-source`:
+
+```sh
+$ tvrank search "the great gatsby" --imdb-source https://example.com/imdb --force-update
+```
+
+The source must provide `title.basics.tsv.gz` and `title.ratings.tsv.gz` in the same
+format as IMDB. It is only used when the databases are updated, so pass `--force-update`
+to replace databases which are already cached.
 
 ### Screencast
 
@@ -312,6 +326,9 @@ and is a `FnMut` to be able to e.g. mutate a progress bar object.
 let cache_dir = tempfile::Builder::new().prefix("tvrank_").tempdir()?;
 let imdb = Imdb::new(cache_dir.path(), false, |_, _| {})?;
 ```
+
+To download the databases from somewhere other than IMDB, use `Imdb::new_with_source(...)`
+and pass it the URL of the source.
 
 Afterwards, one can query the database using either `imdb.by_id(...)`,
 `imdb.by_title(...)`, `imdb.by_title_and_year(...)` or `imdb.by_keywords(...)`, and print
