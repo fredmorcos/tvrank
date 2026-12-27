@@ -1,5 +1,6 @@
 #![warn(clippy::all)]
 
+use std::io::BufRead;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -118,9 +119,6 @@ impl Service {
         debug!("IMDB database does not exist or is more than a month old, going to fetch and build");
       }
 
-      let movies_db_writer = io_file::create_buffered(movies_db_filename)?;
-      let series_db_writer = io_file::create_buffered(series_db_filename)?;
-
       let imdb_url = Url::parse(IMDB_URL)?;
       let basics_response = io_net::get_response(imdb_url.join(BASICS_FILENAME)?)?;
       let ratings_response = io_net::get_response(imdb_url.join(RATINGS_FILENAME)?)?;
@@ -137,11 +135,36 @@ impl Service {
       let basics_fetcher = io_net::make_fetcher(basics_response, |bytes| progress_fn(None, bytes));
       let ratings_fetcher = io_net::make_fetcher(ratings_response, |bytes| progress_fn(None, bytes));
 
-      tsv_import(ratings_fetcher, basics_fetcher, movies_db_writer, series_db_writer)?;
+      Self::import_db_files(ratings_fetcher, basics_fetcher, movies_db_filename, series_db_filename)?;
     } else {
       debug!("IMDB database exists and is less than a month old");
     }
 
+    Ok(())
+  }
+
+  /// Imports TSV data into the movies and series database files.
+  ///
+  /// The existing database files are only replaced after the whole import succeeds. If an
+  /// error occurs, they are left untouched and the partially written files are deleted.
+  ///
+  /// # Arguments
+  ///
+  /// * `ratings_reader` - TSV reader for ratings.
+  /// * `basics_reader` - TSV reader for title data.
+  /// * `movies_db_filename` - Path to the movies database.
+  /// * `series_db_filename` - Path to the series database.
+  fn import_db_files(
+    ratings_reader: impl BufRead,
+    basics_reader: impl BufRead,
+    movies_db_filename: &Path,
+    series_db_filename: &Path,
+  ) -> Result<(), Error> {
+    let mut movies_db_file = io_file::PendingFile::create(movies_db_filename)?;
+    let mut series_db_file = io_file::PendingFile::create(series_db_filename)?;
+    tsv_import(ratings_reader, basics_reader, movies_db_file.writer(), series_db_file.writer())?;
+    movies_db_file.commit()?;
+    series_db_file.commit()?;
     Ok(())
   }
 
@@ -200,5 +223,82 @@ impl Service {
     query: Query,
   ) -> Vec<&'_ Title<'_>> {
     self.service_db.by_keywords_and_year(matcher, year, query)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  use crate::imdb::testdata::{make_basics_reader, make_ratings_reader};
+
+  use std::fs;
+  use std::io::{self, BufReader, Read};
+
+  /// A reader that always fails, to simulate an interrupted download.
+  struct FailingReader;
+
+  impl Read for FailingReader {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+      Err(io::Error::from(io::ErrorKind::ConnectionReset))
+    }
+  }
+
+  fn make_interrupted_basics_reader() -> impl BufRead {
+    make_basics_reader().chain(BufReader::new(FailingReader))
+  }
+
+  fn n_files(dir: &Path) -> usize {
+    fs::read_dir(dir).unwrap().count()
+  }
+
+  #[test]
+  fn test_import_replaces_db_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let movies = dir.path().join(MOVIES_DB_FILENAME);
+    let series = dir.path().join(SERIES_DB_FILENAME);
+    fs::write(&movies, "old movies").unwrap();
+    fs::write(&series, "old series").unwrap();
+
+    Service::import_db_files(make_ratings_reader(), make_basics_reader(), &movies, &series).unwrap();
+
+    let mut expected_movies = Vec::new();
+    let mut expected_series = Vec::new();
+    tsv_import(make_ratings_reader(), make_basics_reader(), &mut expected_movies, &mut expected_series)
+      .unwrap();
+    assert!(!expected_movies.is_empty());
+    assert_eq!(fs::read(&movies).unwrap(), expected_movies);
+    assert_eq!(fs::read(&series).unwrap(), expected_series);
+    assert_eq!(n_files(dir.path()), 2);
+  }
+
+  #[test]
+  fn test_failed_import_deletes_partial_db_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let movies = dir.path().join(MOVIES_DB_FILENAME);
+    let series = dir.path().join(SERIES_DB_FILENAME);
+
+    let res =
+      Service::import_db_files(make_ratings_reader(), make_interrupted_basics_reader(), &movies, &series);
+
+    assert!(res.is_err());
+    assert_eq!(n_files(dir.path()), 0);
+  }
+
+  #[test]
+  fn test_failed_import_keeps_existing_db_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let movies = dir.path().join(MOVIES_DB_FILENAME);
+    let series = dir.path().join(SERIES_DB_FILENAME);
+    fs::write(&movies, "old movies").unwrap();
+    fs::write(&series, "old series").unwrap();
+
+    let res =
+      Service::import_db_files(make_ratings_reader(), make_interrupted_basics_reader(), &movies, &series);
+
+    assert!(res.is_err());
+    assert_eq!(fs::read(&movies).unwrap(), b"old movies");
+    assert_eq!(fs::read(&series).unwrap(), b"old series");
+    assert_eq!(n_files(dir.path()), 2);
   }
 }
