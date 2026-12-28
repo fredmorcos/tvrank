@@ -148,7 +148,7 @@ jobs:
 
   build-and-test:
     name: >-
-      Build & Test: ${{matrix.os.edition}}, ${{matrix.build-config.id}}
+      ${{matrix.build-config.id}}: ${{matrix.os.edition}}
     needs: setup-build-matrix
     strategy:
       matrix: ${{fromJSON(needs.setup-build-matrix.outputs.matrix)}}
