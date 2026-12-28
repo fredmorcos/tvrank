@@ -35,7 +35,7 @@ jobs:
             'os': [
               {
                 'name': 'linux',
-                'edition': 'ubuntu-22.04',
+                'edition': 'ubuntu-26.04',
                 'execext': '',
                 'pkgext': '.tar.bz2',
                 'pkgcmd': ('tar -c -f '
@@ -44,7 +44,16 @@ jobs:
               },
               {
                 'name': 'windows',
-                'edition': 'windows-2022',
+                'edition': 'windows-2025',
+                'execext': '.exe',
+                'pkgext': '.zip',
+                'pkgcmd': ('7z a '
+                           '$PKG.zip '
+                           '$PKG'),
+              },
+              {
+                'name': 'windows-arm',
+                'edition': 'windows-11-arm',
                 'execext': '.exe',
                 'pkgext': '.zip',
                 'pkgcmd': ('7z a '
@@ -53,7 +62,16 @@ jobs:
               },
               {
                 'name': 'macos',
-                'edition': 'macos-14',
+                'edition': 'macos-26',
+                'execext': '',
+                'pkgext': '.dmg',
+                'pkgcmd': ('hdiutil create -format UDZO -srcfolder '
+                           '$PKG '
+                           '$PKG.dmg'),
+              },
+              {
+                'name': 'macos-intel',
+                'edition': 'macos-26-intel',
                 'execext': '',
                 'pkgext': '.dmg',
                 'pkgcmd': ('hdiutil create -format UDZO -srcfolder '
