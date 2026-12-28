@@ -102,22 +102,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Cache dependencies
-        uses: actions/cache@v6
-        with:
-          path: |
-            target
-            ~/.cargo
-            ~/.rustup
-          key: >-
-            doc-deps-ubuntu-latest-formatting-and-documentation-${{hashFiles('Cargo.lock')}}
-          restore-keys: |
-            doc-deps-ubuntu-latest-formatting-and-documentation-
-            doc-deps-ubuntu-latest-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
       - name: Code formatting
         run: cargo fmt --all -- --check -l
       - name: Documentation
@@ -137,22 +127,12 @@ jobs:
     runs-on: ${{matrix.os.edition}}
     steps:
       - uses: actions/checkout@v7
-      - name: Cache dependencies
-        uses: actions/cache@v6
-        with:
-          path: |
-            target
-            ~/.cargo
-            ~/.rustup
-          key: >-
-            lint-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-${{hashFiles('Cargo.lock')}}
-          restore-keys: |
-            lint-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-
-            lint-deps-${{matrix.os.name}}-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
       - name: Lint
         run: cargo clippy --all-targets --all-features ${{matrix.build-config.args}}
 
@@ -170,20 +150,10 @@ jobs:
       - uses: dawidd6/action-get-tag@v1
         if: ${{startsWith(github.ref, 'refs/tags/')}}
         id: tag
-      - name: Cache dependencies
-        uses: actions/cache@v6
-        with:
-          path: |
-            target
-            ~/.cargo
-            ~/.rustup
-          key: >-
-            build-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-${{hashFiles('Cargo.lock')}}
-          restore-keys: |
-            build-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-
-            build-deps-${{matrix.os.name}}-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --all-features --all-targets ${{matrix.build-config.args}}
       - name: Test
