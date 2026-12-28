@@ -60,15 +60,15 @@ jobs:
                            '$PKG.zip '
                            '$PKG'),
               },
-              {
-                'name': 'macos',
-                'edition': 'macos-26',
-                'execext': '',
-                'pkgext': '.dmg',
-                'pkgcmd': ('hdiutil create -format UDZO -srcfolder '
-                           '$PKG '
-                           '$PKG.dmg'),
-              },
+              # {
+              #   'name': 'macos',
+              #   'edition': 'macos-26',
+              #   'execext': '',
+              #   'pkgext': '.dmg',
+              #   'pkgcmd': ('hdiutil create -format UDZO -srcfolder '
+              #              '$PKG '
+              #              '$PKG.dmg'),
+              # },
               {
                 'name': 'macos-intel',
                 'edition': 'macos-26-intel',
