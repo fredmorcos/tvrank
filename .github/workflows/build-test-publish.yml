@@ -97,11 +97,23 @@ jobs:
             with open(env_file, 'a', encoding='utf8') as out:
                 print(f'matrix={matrix_json}', file=out)
 
-  code-formatting:
-    name: Code formatting
+  formatting-and-documentation:
+    name: Check code formatting and generate documentation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            target
+            ~/.cargo
+            ~/.rustup
+          key: >-
+            doc-deps-ubuntu-latest-formatting-and-documentation-${{hashFiles('Cargo.lock')}}
+          restore-keys: |
+            doc-deps-ubuntu-latest-formatting-and-documentation-
+            doc-deps-ubuntu-latest-
       - name: Install Rust
         uses: actions-rs/toolchain@v1
         with:
@@ -115,6 +127,14 @@ jobs:
           command: fmt
           args: >-
             --all -- --check -l
+      - name: Documentation
+        uses: actions-rs/cargo@v1
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+        with:
+          command: doc
+          args: >-
+            --all-features --no-deps --document-private-items
 
   lint:
     name: >-
@@ -152,45 +172,6 @@ jobs:
           command: clippy
           args: >-
             --all-targets --all-features
-            ${{matrix.build-config.args}}
-
-  documentation:
-    name: >-
-      Doc:
-      ${{matrix.os.edition}},
-      ${{matrix.build-config.id}}
-    needs: setup-build-matrix
-    strategy:
-      matrix: ${{fromJSON(needs.setup-build-matrix.outputs.matrix)}}
-    runs-on: ${{matrix.os.edition}}
-    steps:
-      - uses: actions/checkout@v3
-      - name: Cache dependencies
-        uses: actions/cache@v3
-        with:
-          path: |
-            target
-            ~/.cargo
-            ~/.rustup
-          key: >-
-            doc-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-${{hashFiles('Cargo.lock')}}
-          restore-keys: |
-            doc-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-
-            doc-deps-${{matrix.os.name}}-
-      - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
-      - name: Doc
-        uses: actions-rs/cargo@v1
-        env:
-          RUSTDOCFLAGS: -Dwarnings
-        with:
-          command: doc
-          args: >-
-            --all-features --no-deps --document-private-items
             ${{matrix.build-config.args}}
 
   build-and-test:
@@ -268,9 +249,8 @@ jobs:
     permissions:
       contents: write
     needs:
-      - code-formatting
+      - formatting-and-documentation
       - lint
-      - documentation
       - build-and-test
     if: ${{startsWith(github.ref, 'refs/tags/')}}
     runs-on: ubuntu-latest
@@ -335,9 +315,8 @@ jobs:
   publish-crates-io:
     name: Publish to Crates.io
     needs:
-      - code-formatting
+      - formatting-and-documentation
       - lint
-      - documentation
       - build-and-test
     if: ${{startsWith(github.ref, 'refs/tags/')}}
     runs-on: ubuntu-latest
