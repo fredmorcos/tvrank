@@ -115,26 +115,16 @@ jobs:
             doc-deps-ubuntu-latest-formatting-and-documentation-
             doc-deps-ubuntu-latest-
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
           components: rustfmt
       - name: Code formatting
-        uses: actions-rs/cargo@v1
-        with:
-          command: fmt
-          args: >-
-            --all -- --check -l
+        run: cargo fmt --all -- --check -l
       - name: Documentation
-        uses: actions-rs/cargo@v1
         env:
           RUSTDOCFLAGS: -Dwarnings
-        with:
-          command: doc
-          args: >-
-            --all-features --no-deps --document-private-items
+        run:
+          cargo doc --all-features --no-deps --document-private-items
 
   lint:
     name: >-
@@ -160,19 +150,11 @@ jobs:
             lint-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-
             lint-deps-${{matrix.os.name}}-
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
           components: clippy
       - name: Lint
-        uses: actions-rs/cargo@v1
-        with:
-          command: clippy
-          args: >-
-            --all-targets --all-features
-            ${{matrix.build-config.args}}
+        run: cargo clippy --all-targets --all-features ${{matrix.build-config.args}}
 
   build-and-test:
     name: >-
@@ -201,25 +183,11 @@ jobs:
             build-deps-${{matrix.os.name}}-${{matrix.build-config.id}}-
             build-deps-${{matrix.os.name}}-
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
       - name: Build
-        uses: actions-rs/cargo@v1
-        with:
-          command: build
-          args: >-
-            --all-features --all-targets
-            ${{matrix.build-config.args}}
+        run: cargo build --all-features --all-targets ${{matrix.build-config.args}}
       - name: Test
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
-          args: >-
-            --all-features --all-targets
-            ${{matrix.build-config.args}}
+        run: cargo test --all-features --all-targets ${{matrix.build-config.args}}
       - name: Create tarball
         if: >-
           ${{matrix.build-config.id == 'release' &&
