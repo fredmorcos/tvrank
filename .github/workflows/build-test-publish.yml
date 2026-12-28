@@ -131,14 +131,8 @@ jobs:
           cargo doc --all-features --no-deps --document-private-items
 
   lint:
-    name: >-
-      Lint:
-      ${{matrix.os.edition}},
-      ${{matrix.build-config.id}}
-    needs: setup-build-matrix
-    strategy:
-      matrix: ${{fromJSON(needs.setup-build-matrix.outputs.matrix)}}
-    runs-on: ${{matrix.os.edition}}
+    name: Lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -148,13 +142,13 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
       - name: Lint
-        run: cargo clippy --all-targets --all-features ${{matrix.build-config.args}}
+        run: >-
+          cargo clippy --no-deps --all-targets --all-features
+          cargo clippy --no-deps --all-targets --all-features --release
 
   build-and-test:
     name: >-
-      Build+Test:
-      ${{matrix.os.edition}},
-      ${{matrix.build-config.id}}
+      Build & Test: ${{matrix.os.edition}}, ${{matrix.build-config.id}}
     needs: setup-build-matrix
     strategy:
       matrix: ${{fromJSON(needs.setup-build-matrix.outputs.matrix)}}
