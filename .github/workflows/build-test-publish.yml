@@ -231,7 +231,7 @@ jobs:
           cp target/release/tvrank $PKG/tvrank${{matrix.os.execext}}
           cp LICENSE $PKG/LICENSE
           cp README.md $PKG/README.md
-          cp -r changelogs $PKG/changelogs
+          cp -R changelogs $PKG/changelogs
           ${{matrix.os.pkgcmd}}
       - name: Upload tarball
         if: >-
@@ -326,7 +326,7 @@ jobs:
         env:
           CRATES_IO_TOKEN: ${{secrets.CRATES_IO_TOKEN}}
         run: |
-          cargo publish -p tvrank --token ${CRATES_IO_TOKEN}
+          cargo publish -p tvrank --token "${CRATES_IO_TOKEN}"
           sleep 5  # Gives crates.io time to update itself or whatever
-          cargo publish -p tvrank-cli --token ${CRATES_IO_TOKEN}
+          cargo publish -p tvrank-cli --token "${CRATES_IO_TOKEN}"
 ...
