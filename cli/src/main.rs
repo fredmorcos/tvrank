@@ -19,7 +19,7 @@ use crate::search::SearchRes;
 use crate::ui::{create_progress_bar, create_progress_spinner};
 
 use aho_corasick::{AhoCorasickBuilder, BuildError, MatchKind};
-use tvrank::imdb::{Imdb, ImdbError, ImdbQuery, ImdbTitleId, ImdbTitleIdError};
+use tvrank::imdb::{Imdb, ImdbError, ImdbQuery, ImdbTitle, ImdbTitleId, ImdbTitleIdError};
 use tvrank::title_info::TitleInfo;
 use tvrank::utils::search::{SearchString, SearchStringError};
 
@@ -377,23 +377,50 @@ fn imdb_movies_dir(
   Ok(())
 }
 
-fn imdb_mark(dir: &Path, id: &str, imdb: &Imdb, force: bool) -> Result<(), Error> {
-  // TODO: Check if the directory follows the naming convention.
-  // TODO: Check if the imdb id matches the title and year of the directory name.
+fn directory_matches_title(name: &str, primary: &str, original: Option<&str>, year: Option<u16>) -> bool {
+  let name = match parse_title_and_year(name) {
+    Some((_, dir_year)) if year.is_some_and(|y| y != dir_year) => return false,
+    Some((title, _)) => title,
+    None => name,
+  };
 
+  let name = name.trim().to_lowercase();
+  name == primary.to_lowercase() || original.is_some_and(|title| name == title.to_lowercase())
+}
+
+fn warn_if_directory_mismatches(dir: &Path, title: &ImdbTitle<'_>) {
+  let name = dir
+    .file_name()
+    .map(|name| name.to_owned())
+    .or_else(|| dir.canonicalize().ok()?.file_name().map(|name| name.to_owned()));
+  let Some(name) = name else { return };
+  let name = name.to_string_lossy();
+  let primary = title.primary_title();
+  let year = title.start_year();
+  if directory_matches_title(&name, primary, title.original_title(), year) {
+    return;
+  }
+
+  let expected = match year {
+    Some(year) => display_title_and_year(primary, year),
+    None => primary.to_owned(),
+  };
+  eprintln!("Warning: directory `{name}` does not match IMDb ID `{}` (`{expected}`)", title.title_id());
+}
+
+fn imdb_mark(dir: &Path, id: &str, imdb: &Imdb, force: bool) -> Result<(), Error> {
   let title_id = ImdbTitleId::try_from(id)?;
 
   if !dir.is_dir() {
     return Err(Error::NotDir(dir.to_owned()));
   }
 
-  if imdb
+  let title = imdb
     .by_id(&title_id, ImdbQuery::Movies)
     .or_else(|| imdb.by_id(&title_id, ImdbQuery::Series))
-    .is_none()
-  {
-    return Err(Error::UnknownImdbId(id.to_owned()));
-  }
+    .ok_or_else(|| Error::UnknownImdbId(id.to_owned()))?;
+
+  warn_if_directory_mismatches(dir, title);
 
   let title_info = TitleInfo::new(title_id);
 
@@ -680,4 +707,28 @@ fn main() {
   }
 
   eprintln!("Total time: {}", format_duration(Instant::now().duration_since(start_time)));
+}
+
+#[cfg(test)]
+mod tests {
+  use super::directory_matches_title;
+
+  #[test]
+  fn accepts_primary_and_original_titles_ignoring_case() {
+    let original = Some("Le Fabuleux Destin d'Amélie Poulain");
+    assert!(directory_matches_title("AMÉLIE (2001)", "Amélie", original, Some(2001)));
+    assert!(directory_matches_title("Le Fabuleux Destin d'Amélie Poulain", "Amélie", original, Some(2001)));
+  }
+
+  #[test]
+  fn compares_years_only_when_both_are_known() {
+    assert!(directory_matches_title("Dune", "Dune", None, Some(2021)));
+    assert!(directory_matches_title("Dune (2021)", "Dune", None, None));
+    assert!(!directory_matches_title("Dune (1984)", "Dune", None, Some(2021)));
+  }
+
+  #[test]
+  fn rejects_a_different_title_even_if_the_year_matches() {
+    assert!(!directory_matches_title("Arrival (2016)", "Moonlight", None, Some(2016)));
+  }
 }
