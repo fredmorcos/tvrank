@@ -328,6 +328,44 @@ mod test_db_impl {
   }
 
   #[test]
+  fn test_by_keywords_with_the_in_another_word() {
+    let mut db_impl: DbImpl<usize> = DbImpl::with_capacity(4);
+    let ratings = Ratings::from_tsv(make_ratings_reader()).unwrap();
+    for line in [
+      "tt0000001\tmovie\tThe Weather Man\tThe Weather Man\t0\t2005\t\\N\t102\tDrama",
+      "tt0000002\tmovie\tThe Godfather\tThe Godfather\t0\t1972\t\\N\t175\tDrama",
+      "tt0000003\tmovie\tThe Theater\tThe Theater\t0\t2000\t\\N\t90\tDrama",
+      "tt0000004\tmovie\tGodfather\tGodfather\t0\t1991\t\\N\t90\tDrama",
+    ] {
+      match Title::from_tsv(line.as_bytes(), &ratings).unwrap() {
+        TsvAction::Movie(title) => db_impl.store_title(title),
+        _ => panic!("Invalid test contents"),
+      }
+    }
+
+    for (query, year, expected) in [
+      ("the weather man", 2005, "The Weather Man"),
+      ("the godfather", 1972, "The Godfather"),
+      ("the theater", 2000, "The Theater"),
+    ] {
+      let keywords: Vec<_> = query.split(' ').map(|kw| SearchString::from_str(kw).unwrap()).collect();
+      let matcher = AhoCorasickBuilder::new()
+        .match_kind(ACMatchKind::LeftmostLongest)
+        .build(&keywords)
+        .unwrap();
+
+      let titles: Vec<_> = db_impl.by_keywords(&matcher).map(|title| title.primary_title()).collect();
+      assert_eq!(titles, [expected]);
+
+      let titles: Vec<_> = db_impl
+        .by_keywords_and_year(&matcher, year)
+        .map(|title| title.primary_title())
+        .collect();
+      assert_eq!(titles, [expected]);
+    }
+  }
+
+  #[test]
   fn test_by_keywords_and_year() {
     let keywords = &[SearchString::from_str("Corbett").unwrap(), SearchString::from_str("Courtney").unwrap()];
     let matcher = AhoCorasickBuilder::new()

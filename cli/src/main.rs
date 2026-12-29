@@ -18,7 +18,7 @@ use crate::print::{JsonPrinter, OutputFormat, Printer, TablePrinter, YamlPrinter
 use crate::search::SearchRes;
 use crate::ui::{create_progress_bar, create_progress_spinner};
 
-use aho_corasick::{AhoCorasickBuilder, BuildError, MatchKind};
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, BuildError, MatchKind};
 use tvrank::imdb::{Imdb, ImdbError, ImdbQuery, ImdbTitleId, ImdbTitleIdError};
 use tvrank::title_info::TitleInfo;
 use tvrank::utils::search::{SearchString, SearchStringError};
@@ -244,6 +244,12 @@ fn create_keywords_set(title: &str) -> Result<Vec<SearchString>, Error> {
   Ok(keywords)
 }
 
+fn create_keywords_matcher(keywords: &[SearchString]) -> Result<AhoCorasick, BuildError> {
+  // Matches do not overlap, so prefer longer keywords. Otherwise, a keyword like "the" can
+  // hide another one like "theater".
+  AhoCorasickBuilder::new().match_kind(MatchKind::LeftmostLongest).build(keywords)
+}
+
 fn imdb_title(
   title: &str,
   imdb: &Imdb,
@@ -262,9 +268,7 @@ fn imdb_title(
       series_results.extend(imdb.by_title_and_year(&search_string, year, ImdbQuery::Series));
     } else {
       let keywords = create_keywords_set(title)?;
-      let matcher = AhoCorasickBuilder::new()
-        .match_kind(MatchKind::LeftmostFirst)
-        .build(&keywords)?;
+      let matcher = create_keywords_matcher(&keywords)?;
       movies_results.extend(imdb.by_keywords_and_year(&matcher, year, ImdbQuery::Movies));
       series_results.extend(imdb.by_keywords_and_year(&matcher, year, ImdbQuery::Series));
     }
@@ -277,9 +281,7 @@ fn imdb_title(
     Some(search_string.into())
   } else {
     let keywords = create_keywords_set(title)?;
-    let matcher = AhoCorasickBuilder::new()
-      .match_kind(MatchKind::LeftmostFirst)
-      .build(&keywords)?;
+    let matcher = create_keywords_matcher(&keywords)?;
     movies_results.extend(imdb.by_keywords(&matcher, ImdbQuery::Movies));
     series_results.extend(imdb.by_keywords(&matcher, ImdbQuery::Series));
     Some(display_keywords(&keywords))
@@ -680,4 +682,32 @@ fn main() {
   }
 
   eprintln!("Total time: {}", format_duration(Instant::now().duration_since(start_time)));
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Checks that all keywords are found in the title, regardless of the keywords' order.
+  fn assert_all_keywords_match(keywords: [&str; 2], title: &str) {
+    let [first, second] = keywords;
+    for keywords in [[first, second], [second, first]] {
+      let search_strings = keywords.map(|kw| SearchString::from_str(kw).unwrap());
+      let matcher = create_keywords_matcher(&search_strings).unwrap();
+      let matches: HashSet<_> = matcher.find_iter(title).map(|mat| mat.pattern()).collect();
+      assert_eq!(matches.len(), keywords.len(), "keywords {keywords:?} in `{title}`");
+    }
+  }
+
+  #[test]
+  fn test_keyword_inside_another_keyword() {
+    assert_all_keywords_match(["the", "weather"], "the weather man");
+    assert_all_keywords_match(["the", "godfather"], "the godfather");
+  }
+
+  #[test]
+  fn test_keyword_at_the_start_of_another_keyword() {
+    assert_all_keywords_match(["the", "theater"], "the theater");
+    assert_all_keywords_match(["man", "manhattan"], "a man in manhattan");
+  }
 }
