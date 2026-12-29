@@ -38,7 +38,7 @@ impl<C: From<usize>> DbImpl<C> {
   }
 }
 
-impl<C: From<usize> + Into<usize> + Copy> DbImpl<C> {
+impl<C: From<usize> + Into<usize> + Copy + PartialEq> DbImpl<C> {
   /// Insert a given title into the database.
   ///
   /// # Arguments
@@ -186,11 +186,14 @@ impl<C> DbImpl<C> {
   /// * `title` - Name of the title to be inserted.
   /// * `year` - Release year of the title to be inserted.
   /// * `cookie` - Cookie to be inserted.
-  fn insert_by_title_and_year(&mut self, title: String, year: Option<u16>, cookie: C) {
-    if let Some(year) = year {
-      self.by_title.entry(title).or_default().entry(year).or_default().push(cookie);
-    } else {
-      self.by_title.entry(title).or_default().entry(0).or_default().push(cookie);
+  fn insert_by_title_and_year(&mut self, title: String, year: Option<u16>, cookie: C)
+  where
+    C: PartialEq,
+  {
+    let cookies = self.by_title.entry(title).or_default().entry(year.unwrap_or(0)).or_default();
+    // All aliases of a title are inserted together, so only the last cookie can repeat.
+    if cookies.last() != Some(&cookie) {
+      cookies.push(cookie);
     }
   }
 }
@@ -244,7 +247,7 @@ impl<C: Into<usize> + Copy> DbImpl<C> {
     &'a self,
     matcher: &'b AhoCorasick,
   ) -> impl Iterator<Item = &'a Title<'a>> + 'b {
-    self.cookies_by_keywords(matcher).map(|&cookie| &self[cookie])
+    self.unique_titles(self.cookies_by_keywords(matcher))
   }
 
   /// Search for titles by keywords and year.
@@ -258,7 +261,18 @@ impl<C: Into<usize> + Copy> DbImpl<C> {
     matcher: &'b AhoCorasick,
     year: u16,
   ) -> impl Iterator<Item = &'a Title<'a>> + 'b {
-    self.cookies_by_keywords_and_year(matcher, year).map(|&cookie| &self[cookie])
+    self.unique_titles(self.cookies_by_keywords_and_year(matcher, year))
+  }
+
+  /// Different indexed names can match the same keywords. Yield each title on its first match.
+  fn unique_titles<'a>(
+    &'a self,
+    cookies: impl Iterator<Item = &'a C>,
+  ) -> impl Iterator<Item = &'a Title<'a>> {
+    let mut seen = FnvHashSet::default();
+    cookies
+      .filter(move |&&cookie| seen.insert(cookie.into()))
+      .map(|&cookie| &self[cookie])
   }
 }
 
@@ -288,6 +302,40 @@ mod test_db_impl {
       }
     }
     db_impl
+  }
+
+  #[test]
+  fn test_overlapping_title_aliases() {
+    let mut db = DbImpl::<usize>::with_capacity(2);
+    let ratings = Ratings::from_tsv(make_ratings_reader()).unwrap();
+    for line in [
+      "tt0000003\tmovie\tAmelie\tAmélie\t0\t2001\t\\N\t122\tComedy",
+      "tt0000004\tmovie\tAmelie\tAmelie\t0\t2001\t\\N\t90\tDrama",
+    ] {
+      let TsvAction::Movie(title) = Title::from_tsv(line.as_bytes(), &ratings).unwrap() else {
+        panic!("Expected a movie");
+      };
+      db.store_title(title);
+    }
+
+    // Both movies share a name and year. Only the first has an accented alias.
+    let name = SearchString::from_str("Amelie").unwrap();
+    let ids = db.by_title(&name).map(|t| t.title_id().as_usize()).collect::<Vec<_>>();
+    assert_eq!(ids, [3, 4]);
+    assert_eq!(db.by_title_and_year(&name, 2001).count(), 2);
+    let original = SearchString::from_str("Amélie").unwrap();
+    assert_eq!(db.by_title(&original).count(), 1);
+  }
+
+  #[test]
+  fn test_keyword_matching_multiple_aliases() {
+    let db = make_db_impl();
+    // Both "La sortie de l'usine Lumière à Lyon" and its ASCII form match.
+    let matcher = AhoCorasickBuilder::new().build(["lyon"]).unwrap();
+    let ids = db.by_keywords(&matcher).map(|t| t.title_id().as_usize()).collect::<Vec<_>>();
+    assert_eq!(ids, [10]);
+    assert_eq!(db.by_keywords_and_year(&matcher, 1895).count(), 1);
+    assert_eq!(db.by_keywords_and_year(&matcher, 1894).count(), 0);
   }
 
   #[test]
