@@ -6,7 +6,6 @@ mod ui;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,6 +20,7 @@ use crate::ui::{create_progress_bar, create_progress_spinner};
 use aho_corasick::{AhoCorasickBuilder, BuildError, MatchKind};
 use tvrank::imdb::{Imdb, ImdbError, ImdbQuery, ImdbTitleId, ImdbTitleIdError};
 use tvrank::title_info::TitleInfo;
+use tvrank::utils::keywords::{KeywordSet, KeywordSetError};
 use tvrank::utils::search::{SearchString, SearchStringError};
 
 use atoi::atoi;
@@ -36,8 +36,8 @@ use walkdir::WalkDir;
 #[derive(Debug, thiserror::Error)]
 #[error("TVrank error")]
 enum Error {
-  #[error("Empty set of keywords")]
-  EmptyKeywords,
+  #[error(transparent)]
+  KeywordSet(#[from] KeywordSetError),
   #[error("Invalid search string `{0}`")]
   SearchString(#[from] SearchStringError),
   #[error("Output error: {0}")]
@@ -220,25 +220,13 @@ fn display_keywords(keywords: &[SearchString]) -> String {
   keywords.iter().map(|kw| kw.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-fn create_keywords_set(title: &str) -> Result<Vec<SearchString>, Error> {
+fn create_keywords_set(title: &str) -> Result<KeywordSet, Error> {
   debug!("Going to use `{}` as keywords for search query", title);
 
-  let set: HashSet<_> = title.split_whitespace().collect();
-  let set: HashSet<_> = if set.is_empty() {
-    return Err(Error::EmptyKeywords);
-  } else if set.len() > 1 {
-    set.into_iter().filter(|kw| kw.len() > 1).collect()
-  } else {
-    set
-  };
-
-  let keywords = set
-    .into_iter()
-    .map(SearchString::from_str)
-    .collect::<Result<Vec<_>, SearchStringError>>()?;
+  let keywords = KeywordSet::from_str(title)?;
 
   if log_enabled!(log::Level::Debug) {
-    debug!("Keywords: {}", display_keywords(&keywords));
+    debug!("Keywords: {}", display_keywords(keywords.as_slice()));
   }
 
   Ok(keywords)
@@ -264,7 +252,7 @@ fn imdb_title(
       let keywords = create_keywords_set(title)?;
       let matcher = AhoCorasickBuilder::new()
         .match_kind(MatchKind::LeftmostFirst)
-        .build(&keywords)?;
+        .build(keywords.as_slice())?;
       movies_results.extend(imdb.by_keywords_and_year(&matcher, year, ImdbQuery::Movies));
       series_results.extend(imdb.by_keywords_and_year(&matcher, year, ImdbQuery::Series));
     }
@@ -279,10 +267,10 @@ fn imdb_title(
     let keywords = create_keywords_set(title)?;
     let matcher = AhoCorasickBuilder::new()
       .match_kind(MatchKind::LeftmostFirst)
-      .build(&keywords)?;
+      .build(keywords.as_slice())?;
     movies_results.extend(imdb.by_keywords(&matcher, ImdbQuery::Movies));
     series_results.extend(imdb.by_keywords(&matcher, ImdbQuery::Series));
-    Some(display_keywords(&keywords))
+    Some(display_keywords(keywords.as_slice()))
   };
 
   printer.print(Some(movies_results), Some(series_results), imdb_url, search_terms.as_deref())?;
