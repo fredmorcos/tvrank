@@ -213,14 +213,6 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: tvrank-${{steps.tag.outputs.tag}}-linux-x86-64.tar.bz2
-      # - name: Download MacOS tarball
-      #   uses: actions/download-artifact@v4
-      #   with:
-      #     name: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
-      - name: Download MacOS Intel tarball
-        uses: actions/download-artifact@v4
-        with:
-          name: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
       - name: Download Windows tarball
         uses: actions/download-artifact@v4
         with:
@@ -229,6 +221,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: tvrank-${{steps.tag.outputs.tag}}-windows-arm.zip
+      - name: Download MacOS Intel tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
+      # - name: Download MacOS tarball
+      #   uses: actions/download-artifact@v4
+      #   with:
+      #     name: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
 
       - name: Create Release on Github
         id: create-release
@@ -250,26 +250,6 @@ jobs:
           asset_name: tvrank-${{steps.tag.outputs.tag}}-linux-x86-64.tar.bz2
           asset_content_type: application/x-bzip2
 
-      - name: Upload MacOS ARM tarball
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-        with:
-          upload_url: ${{steps.create-release.outputs.upload_url}}
-          asset_path: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
-          asset_name: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
-          asset_content_type: application/x-apple-diskimage
-
-      - name: Upload MacOS Intel tarball
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-        with:
-          upload_url: ${{steps.create-release.outputs.upload_url}}
-          asset_path: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
-          asset_name: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
-          asset_content_type: application/x-apple-diskimage
-
       - name: Upload Windows x64 tarball
         uses: actions/upload-release-asset@v1
         env:
@@ -289,6 +269,26 @@ jobs:
           asset_path: tvrank-${{steps.tag.outputs.tag}}-windows-arm.zip
           asset_name: tvrank-${{steps.tag.outputs.tag}}-windows-arm.zip
           asset_content_type: application/zip
+
+      - name: Upload MacOS Intel tarball
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+        with:
+          upload_url: ${{steps.create-release.outputs.upload_url}}
+          asset_path: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
+          asset_name: tvrank-${{steps.tag.outputs.tag}}-macos-intel.dmg
+          asset_content_type: application/x-apple-diskimage
+
+      # - name: Upload MacOS ARM tarball
+      #   uses: actions/upload-release-asset@v1
+      #   env:
+      #     GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+      #   with:
+      #     upload_url: ${{steps.create-release.outputs.upload_url}}
+      #     asset_path: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
+      #     asset_name: tvrank-${{steps.tag.outputs.tag}}-macos-arm.dmg
+      #     asset_content_type: application/x-apple-diskimage
 
   publish-crates-io:
     name: Publish to Crates.io
