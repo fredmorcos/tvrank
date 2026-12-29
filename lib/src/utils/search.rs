@@ -14,6 +14,7 @@ pub enum Error {
 }
 
 /// A string type used to ensure that search keywords are lowercase and non-empty.
+#[derive(Debug, PartialEq, Eq, Hash)]
 pub struct SearchString {
   contents: String,
 }
