@@ -71,15 +71,19 @@ impl<'storage> TryFrom<&'storage [u8]> for TitleId<'storage> {
   type Error = Error;
 
   fn try_from(bytes: &'storage [u8]) -> Result<Self, Self::Error> {
-    if &bytes[0..2] != tokens::TT {
-      return Err(Error::Id(unsafe { std::str::from_utf8_unchecked(bytes) }.to_owned()));
+    let invalid_id = || String::from_utf8_lossy(bytes).into_owned();
+    let Some(num) = bytes.strip_prefix(tokens::TT) else {
+      return Err(Error::Id(invalid_id()));
+    };
+
+    if num.is_empty() {
+      return Err(Error::IdNumber(invalid_id()));
     }
 
-    let num = &bytes[2..];
     let num_len = num.len();
     let num = match usize::from_radix_10(num) {
       (val, len) if len == num_len => val,
-      _ => return Err(Error::IdNumber(unsafe { std::str::from_utf8_unchecked(bytes) }.to_owned())),
+      _ => return Err(Error::IdNumber(invalid_id())),
     };
 
     Ok(TitleId { bytes, num })
@@ -123,5 +127,22 @@ mod tests {
   fn trailing_non_numeric() {
     let id = TitleId::try_from("tt0000001abc".as_bytes());
     assert_eq!(id, Err(Error::IdNumber("tt0000001abc".to_owned())));
+  }
+
+  #[test]
+  fn too_short() {
+    for id in ["", "t"] {
+      assert_eq!(TitleId::try_from(id.as_bytes()), Err(Error::Id(id.to_owned())));
+    }
+  }
+
+  #[test]
+  fn missing_number() {
+    assert_eq!(TitleId::try_from("tt".as_bytes()), Err(Error::IdNumber("tt".to_owned())));
+  }
+
+  #[test]
+  fn invalid_utf8() {
+    assert_eq!(TitleId::try_from(&[0xff, 0xfe][..]), Err(Error::Id("\u{fffd}\u{fffd}".to_owned())));
   }
 }
