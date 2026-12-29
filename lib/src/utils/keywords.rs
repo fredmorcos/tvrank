@@ -11,8 +11,8 @@ pub use self::Error as KeywordSetError;
 #[derive(Debug, thiserror::Error)]
 #[error("Keyword set error")]
 pub enum Error {
-  /// Thrown if there are no keywords.
-  #[error("Empty set of keywords")]
+  /// Thrown if there are no keywords left after dropping the single-character ones.
+  #[error("No keywords to search for (a single character only works on its own)")]
   IsEmpty,
   /// Thrown if a keyword is not a valid search string.
   #[error("Invalid keyword: {0}")]
@@ -41,12 +41,12 @@ impl FromStr for KeywordSet {
     let mut keywords: HashSet<_> =
       value.split_whitespace().map(SearchString::from_str).collect::<Result<_, _>>()?;
 
-    if keywords.is_empty() {
-      return Err(Error::IsEmpty);
-    }
-
     if keywords.len() > 1 {
       keywords.retain(|kw| kw.as_str().len() > 1);
+    }
+
+    if keywords.is_empty() {
+      return Err(Error::IsEmpty);
     }
 
     Ok(Self { keywords: keywords.into_iter().collect() })
@@ -67,6 +67,13 @@ mod tests {
   #[test]
   fn empty() {
     for value in ["", "  "] {
+      assert!(matches!(KeywordSet::from_str(value), Err(Error::IsEmpty)), "value `{value}`");
+    }
+  }
+
+  #[test]
+  fn only_single_characters() {
+    for value in ["a b", "a b a"] {
       assert!(matches!(KeywordSet::from_str(value), Err(Error::IsEmpty)), "value `{value}`");
     }
   }
