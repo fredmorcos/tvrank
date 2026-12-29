@@ -3,8 +3,8 @@
 //! Helpers for file handling.
 
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
-use std::path::Path;
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// Errors when handling files.
@@ -70,4 +70,53 @@ pub fn read_static(filename: &Path) -> Result<&'static [u8], Error> {
 /// * `file` - The file path to create.
 pub fn create_buffered(filename: &Path) -> Result<BufWriter<File>, Error> {
   Ok(BufWriter::new(File::create(filename)?))
+}
+
+/// A file that is written under a temporary name until it is complete.
+///
+/// The destination is only created or replaced by calling `commit`. If the object is
+/// dropped before that, the temporary file is deleted and the destination is untouched.
+pub struct PendingFile {
+  path: PathBuf,
+  tmp_path: PathBuf,
+  /// Set to None once the file is closed.
+  writer: Option<BufWriter<File>>,
+}
+
+impl PendingFile {
+  /// Creates the temporary file next to the given destination.
+  ///
+  /// # Arguments
+  ///
+  /// * `path` - The destination path of the file.
+  pub fn create(path: &Path) -> Result<Self, Error> {
+    let mut tmp_path = path.as_os_str().to_owned();
+    tmp_path.push(".tmp");
+    let tmp_path = PathBuf::from(tmp_path);
+    let writer = BufWriter::new(File::create(&tmp_path)?);
+    Ok(Self { path: path.to_owned(), tmp_path, writer: Some(writer) })
+  }
+
+  /// Returns a buffered writer to the temporary file.
+  pub fn writer(&mut self) -> impl Write {
+    self.writer.as_mut().expect("The file is open until it is committed")
+  }
+
+  /// Writes out any buffered data and moves the temporary file to its destination.
+  pub fn commit(mut self) -> Result<(), Error> {
+    self.writer().flush()?;
+    // The file has to be closed before it can be moved on some platforms.
+    self.writer = None;
+    fs::rename(&self.tmp_path, &self.path)?;
+    Ok(())
+  }
+}
+
+impl Drop for PendingFile {
+  fn drop(&mut self) {
+    // The file has to be closed before it can be deleted on some platforms.
+    self.writer = None;
+    // This fails when the file has already been moved to its destination.
+    let _ = fs::remove_file(&self.tmp_path);
+  }
 }
