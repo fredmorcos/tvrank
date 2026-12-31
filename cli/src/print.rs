@@ -1,5 +1,7 @@
 #![warn(clippy::all)]
 
+use std::io::{self, Write};
+
 use crate::search::SearchRes;
 
 use tvrank::imdb::{ImdbQuery, ImdbTitle};
@@ -17,15 +19,28 @@ pub enum Error {
   Json(#[from] serde_json::Error),
   #[error("YAML output error: {0}")]
   Yaml(#[from] serde_yaml::Error),
-  #[error("Table output error: {0}")]
-  Table(#[from] url::ParseError),
+  #[error("URL parse error: {0}")]
+  Url(#[from] url::ParseError),
+  #[error("IO error: {0}")]
+  Io(#[from] io::Error),
 }
 
-#[derive(Debug, Clone, clap::ValueEnum)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::ValueEnum)]
 pub enum OutputFormat {
   Json,
   Table,
+  Tsv,
   Yaml,
+}
+
+impl OutputFormat {
+  pub fn default_for(is_terminal: bool) -> Self {
+    if is_terminal {
+      Self::Table
+    } else {
+      Self::Tsv
+    }
+  }
 }
 
 #[derive(Serialize)]
@@ -113,6 +128,61 @@ impl Printer for YamlPrinter {
     let movie_results = movies.as_mut().map(|movies| movies.top_sorted_results());
     let series_results = series.as_mut().map(|series| series.top_sorted_results());
     println!("{}", serde_yaml::to_string(&OutputWrapper::new(movie_results, series_results,))?);
+    Ok(())
+  }
+}
+
+pub struct TsvPrinter;
+
+impl TsvPrinter {
+  #[must_use]
+  pub fn new() -> Self {
+    Self
+  }
+
+  fn field(value: &str) -> String {
+    value.replace(['\t', '\r', '\n'], " ")
+  }
+}
+
+impl Printer for TsvPrinter {
+  type Error = Error;
+
+  fn get_format(&self) -> OutputFormat {
+    OutputFormat::Tsv
+  }
+
+  fn print(
+    &self,
+    movies: Option<SearchRes>,
+    series: Option<SearchRes>,
+    imdb_url: &Url,
+    _search_terms: Option<&str>,
+  ) -> Result<(), Self::Error> {
+    let mut stdout = io::stdout().lock();
+    for mut results in [movies, series].into_iter().flatten() {
+      for title in results.top_sorted_results() {
+        let title_id = title.title_id().to_string();
+        let rating = title.rating();
+        writeln!(
+          stdout,
+          "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+          Self::field(title.primary_title()),
+          Self::field(title.original_title().unwrap_or_default()),
+          title.start_year().map(|year| year.to_string()).unwrap_or_default(),
+          rating.map(|r| format!("{}/100", r.rating())).unwrap_or_default(),
+          rating.map(|r| r.votes().to_string()).unwrap_or_default(),
+          title
+            .runtime()
+            .map(|runtime| format_duration(runtime).to_string())
+            .unwrap_or_default(),
+          title.genres(),
+          title.title_type(),
+          title_id,
+          imdb_url.join(&title_id)?,
+        )?;
+      }
+    }
     Ok(())
   }
 }
@@ -293,4 +363,17 @@ fn create_table(color: bool) -> Table {
   ]));
 
   table
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn tsv_titles_stay_in_one_field() {
+    let title = "La sortie de l'usine Lumière à Lyon";
+    assert_eq!(TsvPrinter::field(title), title);
+    assert_eq!(TsvPrinter::field("one\ttwo\nthree\rfour"), "one two three four");
+    assert_eq!(TsvPrinter::field(""), "");
+  }
 }

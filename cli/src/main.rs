@@ -8,13 +8,13 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Instant;
 use std::{env, io};
 
-use crate::print::{JsonPrinter, OutputFormat, Printer, TablePrinter, YamlPrinter};
+use crate::print::{JsonPrinter, OutputFormat, Printer, TablePrinter, TsvPrinter, YamlPrinter};
 use crate::search::SearchRes;
 use crate::ui::{create_progress_bar, create_progress_spinner};
 
@@ -133,8 +133,8 @@ struct SearchOpts {
   #[clap(short, long, name = "N")]
   top: Option<usize>,
 
-  /// Set output format
-  #[clap(short, long, value_enum, default_value = "table")]
+  /// Set output format (table on terminals, tsv for files and pipes)
+  #[clap(short, long, value_enum, default_value_t = OutputFormat::default_for(io::stdout().is_terminal()))]
   output: OutputFormat,
 }
 
@@ -516,6 +516,7 @@ fn create_output_printer(
   match output_format {
     OutputFormat::Json => Box::new(JsonPrinter::new()),
     OutputFormat::Table => Box::new(TablePrinter::new(general_opts.color)),
+    OutputFormat::Tsv => Box::new(TsvPrinter::new()),
     OutputFormat::Yaml => Box::new(YamlPrinter::new()),
   }
 }
@@ -680,4 +681,44 @@ fn main() {
   }
 
   eprintln!("Total time: {}", format_duration(Instant::now().duration_since(start_time)));
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn output_format(args: &[&str]) -> OutputFormat {
+    let opts = Opt::try_parse_from(args).unwrap();
+    let search_opts = match opts.command {
+      Command::Search { search_opts, .. }
+      | Command::ScanMovies { search_opts, .. }
+      | Command::ScanSeries { search_opts, .. } => search_opts,
+      Command::Mark { .. } => unreachable!(),
+    };
+    create_output_printer(&search_opts.output, &opts.general_opts).get_format()
+  }
+
+  #[test]
+  fn default_output_depends_on_stdout() {
+    assert_eq!(OutputFormat::default_for(true), OutputFormat::Table);
+    assert_eq!(OutputFormat::default_for(false), OutputFormat::Tsv);
+    for command in ["search", "scan-movies", "scan-series"] {
+      assert_eq!(
+        output_format(&["tvrank", command, "Carmencita"]),
+        OutputFormat::default_for(io::stdout().is_terminal())
+      );
+    }
+  }
+
+  #[test]
+  fn explicit_output_overrides_default() {
+    for (name, format) in [
+      ("table", OutputFormat::Table),
+      ("tsv", OutputFormat::Tsv),
+      ("json", OutputFormat::Json),
+      ("yaml", OutputFormat::Yaml),
+    ] {
+      assert_eq!(output_format(&["tvrank", "search", "Carmencita", "--output", name]), format);
+    }
+  }
 }
