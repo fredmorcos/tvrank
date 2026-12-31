@@ -97,7 +97,13 @@ You can also limit the output of movies and series to the top N entries:
 $ tvrank search "the great gatsby" --top 2
 ```
 
-You can change the output format to `json` or `yaml`:
+By default, searches and directory scans display a table in a terminal. When you pipe
+the output or redirect it to a file, `TVrank` writes one tab-separated line per title,
+without headers, colors or truncation. The columns are primary title, original title,
+year, rating, votes, runtime, genres, type, IMDB ID and IMDB link. Missing values leave
+an empty field.
+
+Use `--output` after the sub-command to select `table`, `tsv`, `json` or `yaml` explicitly.
 
 ```sh
 $ tvrank search "the great gatsby" --output json
@@ -220,7 +226,6 @@ over the former.
 --force-update
 --top <N>
 --color
---output [table|json|yaml]
 ```
 
 To find help, see the `help` sub-command:
