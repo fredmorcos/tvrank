@@ -111,7 +111,7 @@ fn parse_title_and_year(input: &str) -> Option<(&str, u16)> {
 #[derive(Debug, clap::Args)]
 struct GeneralOpts {
   /// Force updating internal databases
-  #[clap(short, long)]
+  #[clap(short = 'u', long)]
   force_update: bool,
 
   /// Display colors even when the NO_COLOR environment variable is set
@@ -210,6 +210,33 @@ enum Command {
     #[clap(flatten)]
     general_opts: GeneralOpts,
   },
+}
+
+#[cfg(test)]
+mod argument_tests {
+  use super::{Command, Opt};
+  use clap::{CommandFactory, Parser};
+
+  #[test]
+  fn cli_arguments_are_consistent() {
+    Opt::command().debug_assert();
+  }
+
+  #[test]
+  fn mark_distinguishes_overwriting_from_updating() {
+    for (flag, overwrite, update) in [
+      ("-f", true, false),
+      ("--force", true, false),
+      ("-u", false, true),
+      ("--force-update", false, true),
+      ("-fu", true, true),
+    ] {
+      let args = Opt::try_parse_from(["tvrank", "mark", flag, "Amelie (2001)", "tt0211915"]).unwrap();
+      let Command::Mark { force, general_opts, .. } = args.command else { unreachable!() };
+      assert_eq!(force, overwrite, "{flag}");
+      assert_eq!(general_opts.force_update, update, "{flag}");
+    }
+  }
 }
 
 fn display_title_and_year(title: &str, year: u16) -> String {
