@@ -21,12 +21,14 @@ pub enum Error {
 
 /// Sends a GET request to the given URL and returns the response.
 ///
+/// Returns an error if the server responds with an error status code.
+///
 /// # Arguments
 ///
 /// * `url` - The URL to send the GET request to.
 pub fn get_response(url: Url) -> Result<Response, Error> {
   let client = Client::builder().build()?;
-  let resp = client.get(url).send()?;
+  let resp = client.get(url).send()?.error_for_status()?;
   Ok(resp)
 }
 
